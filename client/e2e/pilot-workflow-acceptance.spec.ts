@@ -112,9 +112,10 @@ test.describe.serial('WU-DMS Controlled Pilot Workflow Acceptance (Real API)', (
   let legalHoldUnitBId = 0
 
   test.beforeAll(async ({ browser }) => {
-    adminContext = await browser.newContext()
+    adminContext = await browser.newContext({ storageState: 'test-results/.auth/admin.json' })
     adminPage = await adminContext.newPage()
-    await browserLogin(adminPage, 'admin@wu.edu.et', 'Password123!')
+    await adminPage.goto('/dashboard')
+    await settle(adminPage)
 
     pilotContext = await browser.newContext()
     pilotPage = await pilotContext.newPage()

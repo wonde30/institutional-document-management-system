@@ -90,7 +90,7 @@ class Correspondence extends Model
 
     public function movements(): HasMany
     {
-        return $this->hasMany(DocumentMovement::class, 'document_id', 'document_id');
+        return $this->hasMany(DocumentMovement::class, 'document_id', 'document_id')->orderBy('sent_at')->orderBy('id');
     }
 
     public function assignments(): HasMany

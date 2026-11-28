@@ -54,13 +54,12 @@ test.describe.serial('Admin Document Lifecycle (Real API)', () => {
   let sharedPage: Page
 
   test.beforeAll(async ({ browser }) => {
-    const context = await browser.newContext()
+    const context = await browser.newContext({ storageState: 'test-results/.auth/admin.json' })
     sharedPage = await context.newPage()
     sharedPage.on('pageerror', (e) => console.error('PAGEERROR:', e.message))
     sharedPage.on('console', (m) => {
       if (m.type() === 'error') console.error('CONSOLE_ERR:', m.text())
     })
-    await loginAsAdmin(sharedPage)
   })
 
   test.afterAll(async () => {

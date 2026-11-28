@@ -655,9 +655,16 @@ class User extends Authenticatable
      */
     public function getActiveMembershipUnitIds(): array
     {
+        if ($this->status !== 'active') {
+            return [];
+        }
+
+        $now = now();
+
         return $this->memberships()
-            ->where(function ($q) {
-                $q->whereNull('ends_at')->orWhere('ends_at', '>', now());
+            ->where('starts_at', '<=', $now)
+            ->where(function ($q) use ($now) {
+                $q->whereNull('ends_at')->orWhere('ends_at', '>', $now);
             })
             ->pluck('unit_id')
             ->map(fn ($id) => (int) $id)

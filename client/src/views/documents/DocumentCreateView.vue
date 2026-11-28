@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { documentsApi, organizationUnitsApi, officialLettersApi, templatesApi } from '@/api/client'
 import { useMetadataStore } from '@/stores/metadata'
 import { useAuthStore } from '@/stores/auth'
-import type { OrganizationUnit } from '@/types'
+import type { OrganizationUnit, DocumentRecipientPayload } from '@/types'
 import { useToast } from '@/composables/useToast'
 import { gregorianToEthiopian } from '@/utils/ethiopianDate'
 import PageHeader from '@/components/PageHeader.vue'
@@ -14,6 +14,7 @@ import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseAlert from '@/components/ui/BaseAlert.vue'
 import OfficialLetterA4Preview from '@/components/letters/OfficialLetterA4Preview.vue'
+import RecipientSelector from '@/components/letters/RecipientSelector.vue'
 import {
   ArrowLeft,
   UploadCloud,
@@ -68,9 +69,26 @@ const signatoryTitleEn = ref('Head Department of Information Technology')
 
 const submitForApproval = ref(true)
 
-// CC List State
+// CC List State (Legacy plain-text + Structured Recipients)
 const ccList = ref<string[]>([])
 const newCcInput = ref('')
+const structuredRecipients = ref<DocumentRecipientPayload[]>([])
+
+watch(
+  structuredRecipients,
+  (list) => {
+    const ccNames = list
+      .filter((r) => r.recipient_type === 'cc' && r.display_name)
+      .map((r) => String(r.display_name))
+    ccList.value = ccNames
+
+    const firstTo = list.find((r) => r.recipient_type === 'to' && r.display_name)
+    if (firstTo && !recipientLead.value.trim()) {
+      recipientLead.value = String(firstTo.display_name)
+    }
+  },
+  { deep: true }
+)
 
 const commonOffices = [
   'ለምክትል ሳይንቲፊክ ዳይሬክተር ጽ/ቤት',
@@ -140,6 +158,7 @@ async function handleGenerateOfficialLetter() {
       recipient_sub: recipientSub.value.trim(),
       recipient_location: recipientLocation.value.trim(),
       cc_list: ccList.value,
+      recipients: structuredRecipients.value,
       signatory_name: signatoryName.value.trim(),
       signatory_title_am: signatoryTitleAm.value.trim(),
       signatory_title_en: signatoryTitleEn.value.trim(),
@@ -172,6 +191,7 @@ async function handleDownloadLivePreviewPdf() {
       recipient_sub: recipientSub.value.trim(),
       recipient_location: recipientLocation.value.trim(),
       cc_list: ccList.value,
+      recipients: structuredRecipients.value,
       signatory_name: signatoryName.value.trim(),
       signatory_title_am: signatoryTitleAm.value.trim(),
       signatory_title_en: signatoryTitleEn.value.trim(),
@@ -621,66 +641,17 @@ watchEffect(() => {
               </div>
             </div>
 
-            <!-- 4. Copy-Distribution (CC / ግልባጭ፤) -->
+            <!-- 4. Structured Recipients (Primary ለ & CC ግልባጭ) -->
             <div class="bg-surface border border-hairline rounded-xl p-5 space-y-4">
               <div class="flex items-center justify-between border-b border-hairline-subtle pb-2">
-                <h2 class="text-xs font-semibold   text-ink-muted flex items-center gap-2">
+                <h2 class="text-xs font-semibold text-ink-muted flex items-center gap-2">
                   <FileText class="w-4 h-4 text-primary" />
-                  <span>Copy-Distribution / ግልባጭ፤ ({{ ccList.length }})</span>
+                  <span>Institutional Recipients (ለ / ግልባጭ)</span>
                 </h2>
-                <span class="text-xs text-ink-faint">Appears on lower-left of letter</span>
+                <span class="text-xs text-ink-faint">Auto-distributed upon official issuance</span>
               </div>
 
-              <!-- Quick Add Common Offices -->
-              <div>
-                <label class="block text-xs font-semibold text-ink-faint mb-1.5">
-                  Quick-Add Common Offices:
-                </label>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="office in commonOffices"
-                    :key="office"
-                    type="button"
-                    class="px-2 py-1 rounded-md text-xs bg-surface-hover hover:bg-primary-subtle hover:text-primary border border-hairline transition-all text-left truncate max-w-[280px] sm:max-w-xs"
-                    @click="addCcItem(office)"
-                  >
-                    + {{ office }}
-                  </button>
-                </div>
-              </div>
-
-              <!-- Active CC List -->
-              <div class="space-y-1.5 pt-1">
-                <div
-                  v-for="(cc, idx) in ccList"
-                  :key="idx"
-                  class="flex items-center justify-between p-2 rounded-lg bg-surface-hover border border-hairline text-xs"
-                >
-                  <span class="truncate text-ink font-medium">&#10146; {{ cc }}</span>
-                  <button
-                    type="button"
-                    class="text-ink-muted hover:text-red-500 p-1 cursor-pointer transition-colors"
-                    title="Remove recipient"
-                    aria-label="Remove recipient from CC list"
-                    @click="removeCcItem(idx)"
-                  >
-                    <X class="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <!-- Custom CC Input -->
-              <div class="flex gap-2 pt-1">
-                <BaseInput
-                  v-model="newCcInput"
-                  placeholder="Add custom office (e.g. ለሰው ኃይል አስተዳደር ዳይሬክቶሬት)..."
-                  class="grow"
-                  @keyup.enter.prevent="addCcItem()"
-                />
-                <BaseButton size="sm" variant="outline" type="button" @click="addCcItem()">
-                  <Plus class="w-3.5 h-3.5 mr-1" /> Add
-                </BaseButton>
-              </div>
+              <RecipientSelector v-model="structuredRecipients" />
             </div>
 
             <!-- 5. Signatory & Institutional Stamp Options -->

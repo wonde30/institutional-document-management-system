@@ -449,6 +449,11 @@ class TemplateController extends Controller
             'recipient_office' => 'nullable|string|max:255',
             'recipient_location' => 'nullable|string|max:255',
             'cc_list' => 'nullable|array',
+            'recipients' => 'nullable|array',
+            'recipients.*.recipient_type' => 'required_with:recipients|in:to,cc',
+            'recipients.*.unit_id' => 'nullable|integer|exists:organization_units,id',
+            'recipients.*.user_id' => 'nullable|integer|exists:users,id',
+            'recipients.*.display_name' => 'nullable|string|max:320',
             'signatory_name' => 'nullable|string|max:255',
             'signatory_title_am' => 'nullable|string|max:255',
             'signatory_title_en' => 'nullable|string|max:255',
@@ -488,6 +493,11 @@ class TemplateController extends Controller
             'recipient_office' => 'nullable|string|max:255',
             'recipient_location' => 'nullable|string|max:255',
             'cc_list' => 'nullable|array',
+            'recipients' => 'nullable|array',
+            'recipients.*.recipient_type' => 'required_with:recipients|in:to,cc',
+            'recipients.*.unit_id' => 'nullable|integer|exists:organization_units,id',
+            'recipients.*.user_id' => 'nullable|integer|exists:users,id',
+            'recipients.*.display_name' => 'nullable|string|max:320',
             'signatory_name' => 'nullable|string|max:255',
             'signatory_title_am' => 'nullable|string|max:255',
             'signatory_title_en' => 'nullable|string|max:255',
@@ -511,13 +521,51 @@ class TemplateController extends Controller
             ], 403);
         }
 
+        $structuredRecipients = $validated['recipients'] ?? [];
+        foreach ($structuredRecipients as $idx => $rec) {
+            $hasUnit = ! empty($rec['unit_id']);
+            $hasUser = ! empty($rec['user_id']);
+            if (($hasUnit ? 1 : 0) + ($hasUser ? 1 : 0) !== 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Recipient #{$idx} must specify exactly one of unit_id or user_id.",
+                ], 422);
+            }
+            if ($hasUnit && ! \App\Models\OrganizationUnit::where('id', (int) $rec['unit_id'])->where('active', true)->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Recipient #{$idx}: selected organizational unit is inactive or invalid.",
+                ], 422);
+            }
+            if ($hasUser && ! \App\Models\User::where('id', (int) $rec['user_id'])->where('status', 'active')->exists()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Recipient #{$idx}: selected user is inactive or invalid.",
+                ], 422);
+            }
+        }
+
+        $derivedToLead = collect($structuredRecipients)
+            ->where('recipient_type', 'to')
+            ->pluck('display_name')
+            ->filter()
+            ->first();
+
+        $derivedCcList = collect($structuredRecipients)
+            ->where('recipient_type', 'cc')
+            ->pluck('display_name')
+            ->filter()
+            ->values()
+            ->all();
+
         $letterData = [
             'subject' => $validated['subject'],
             'body' => $validated['body'],
-            'recipient_lead' => $validated['recipient_lead'] ?? ($validated['recipient_name'] ?? 'ለኢንፎርማቲክስ ኮሌጅ'),
+            'recipient_lead' => $validated['recipient_lead'] ?? ($validated['recipient_name'] ?? ($derivedToLead ?? 'ለኢንፎርማቲክስ ኮሌጅ')),
             'recipient_sub' => $validated['recipient_sub'] ?? ($validated['recipient_office'] ?? ''),
             'recipient_location' => $validated['recipient_location'] ?? 'ኮምቦልቻ፤',
-            'cc_list' => $validated['cc_list'] ?? [],
+            'cc_list' => ! empty($validated['cc_list']) ? $validated['cc_list'] : $derivedCcList,
+            'recipients' => $structuredRecipients,
             'signatory_name' => $validated['signatory_name'] ?? 'Tibebu Legesse Molla',
             'signatory_title_am' => $validated['signatory_title_am'] ?? 'የኢንፎርሜሽን ቴክኖሎጂ ትምህርት ክፍል ኃላፊ',
             'signatory_title_en' => $validated['signatory_title_en'] ?? 'Head Department of Information Technology',

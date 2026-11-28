@@ -1365,5 +1365,64 @@ declare module 'vue-router' {
   }
 }
 
+// ----------------------------------------------------------------------------
+// 16. Document Recipients & Automatic Distribution
+// ----------------------------------------------------------------------------
+
+export interface DocumentRecipientPayload {
+  recipient_type: 'to' | 'cc'
+  unit_id?: number | null
+  user_id?: number | null
+  display_name?: string | null
+}
+
+export interface DocumentRecipientItem {
+  id: number
+  document_id: number
+  recipient_type: 'to' | 'cc'
+  unit_id?: number | null
+  user_id?: number | null
+  display_name: string
+  sort_order: number
+  unit?: { id: number; code: string; name: string } | null
+  user?: { id: number; name: string; email: string } | null
+}
+
+export interface DocumentDistributionItem {
+  id: number
+  document_version_id: number
+  distribution_type: 'to' | 'cc'
+  status: 'pending' | 'delivered' | 'read' | 'acknowledged' | 'failed'
+  issued_at?: string | null
+  delivered_at?: string | null
+  read_at?: string | null
+  acknowledged_at?: string | null
+  attempt_count: number
+  last_error?: string | null
+  party?: {
+    id: number
+    unit_id?: number | null
+    user_id?: number | null
+    unit?: { id: number; code: string; name: string } | null
+    user?: { id: number; name: string; email: string } | null
+  } | null
+}
+
+export interface InboxDistributionItem extends DocumentDistributionItem {
+  version_number?: number | null
+  issued_by?: { id: number; name: string; email: string } | null
+  document?: {
+    id: number
+    reference_number: string
+    title: string
+    summary?: string | null
+    lifecycle: string
+    document_date?: string | null
+    owner_unit?: { id: number; code: string; name: string } | null
+    category?: { id: number; code: string; name: string } | null
+    confidentiality?: { id: number; code: string; name: string } | null
+  } | null
+}
+
 export * from './landing'
 

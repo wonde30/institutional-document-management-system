@@ -283,6 +283,33 @@ export const permissionsApi = {
 }
 
 // ----------------------------------------------------------------------------
+// 6b. Document Recipients & Distribution API
+// ----------------------------------------------------------------------------
+export const recipientsApi = {
+  list: (documentId: number) =>
+    apiClient.get<ApiResponse<import('@/types').DocumentRecipientItem[]>>(`/documents/${documentId}/recipients`),
+  sync: (documentId: number, recipients: import('@/types').DocumentRecipientPayload[]) =>
+    apiClient.post<ApiResponse<import('@/types').DocumentRecipientItem[]>>(`/documents/${documentId}/recipients`, { recipients }),
+  remove: (documentId: number, recipientId: number) =>
+    apiClient.delete<ApiResponse<void>>(`/documents/${documentId}/recipients/${recipientId}`),
+}
+
+export const distributionsApi = {
+  issue: (documentId: number, versionId: number, reason?: string) =>
+    apiClient.post<ApiResponse<any>>(`/documents/${documentId}/versions/${versionId}/issue`, { reason }),
+  list: (documentId: number, versionId?: number) =>
+    apiClient.get<ApiResponse<import('@/types').DocumentDistributionItem[]>>(`/documents/${documentId}/distributions`, {
+      params: versionId ? { version_id: versionId } : undefined,
+    }),
+  acknowledge: (documentId: number, distributionId: number) =>
+    apiClient.post<ApiResponse<import('@/types').DocumentDistributionItem>>(`/documents/${documentId}/distributions/${distributionId}/acknowledge`),
+  retry: (documentId: number, distributionId: number) =>
+    apiClient.post<ApiResponse<import('@/types').DocumentDistributionItem>>(`/documents/${documentId}/distributions/${distributionId}/retry`),
+  inbox: (params?: { page?: number; scope?: 'all' | 'unit' | 'personal'; unit_id?: number; type?: 'to' | 'cc'; per_page?: number }) =>
+    apiClient.get<PaginatedResponse<import('@/types').InboxDistributionItem>>('/documents/inbox', { params }),
+}
+
+// ----------------------------------------------------------------------------
 // 7. Document Repository API
 // ----------------------------------------------------------------------------
 export const documentsApi = {

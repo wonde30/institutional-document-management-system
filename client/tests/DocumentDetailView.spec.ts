@@ -50,6 +50,27 @@ vi.mock('@/api/client', () => ({
   },
   organizationUnitsApi: {
     unitTypes: vi.fn().mockResolvedValue({ data: { success: true, data: [] } }),
+    list: vi.fn().mockResolvedValue({ data: { success: true, data: [] } }),
+  },
+  usersApi: {
+    list: vi.fn().mockResolvedValue({ data: { success: true, data: [] } }),
+  },
+  recipientsApi: {
+    list: vi.fn().mockResolvedValue({ data: { success: true, data: [] } }),
+    sync: vi.fn().mockResolvedValue({ data: { success: true, data: [] } }),
+    remove: vi.fn().mockResolvedValue({ data: { success: true } }),
+  },
+  distributionsApi: {
+    list: vi.fn().mockResolvedValue({
+      data: {
+        success: true,
+        data: [],
+        meta: { issuance_readiness: null },
+      },
+    }),
+    issue: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+    acknowledge: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
+    retry: vi.fn().mockResolvedValue({ data: { success: true, data: {} } }),
   },
   metadataApi: {
     getAll: vi.fn().mockResolvedValue({

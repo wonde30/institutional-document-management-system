@@ -414,6 +414,24 @@ class TemplateService
      * @param array<string, mixed> $letterData
      * @param array<string, mixed> $docAttributes
      */
+    /**
+     * Generate an official institutional letter document with optional approval workflow.
+     *
+     * Now also persists structured recipients (ለ / ግልባጭ) from $letterData['recipients']
+     * as DocumentRecipient rows in the database, replacing the previous plain-text cc_list.
+     *
+     * $letterData['recipients'] is an array of:
+     *   [ 'recipient_type' => 'to'|'cc', 'unit_id' => int, 'display_name' => string ]
+     *   or
+     *   [ 'recipient_type' => 'to'|'cc', 'user_id' => int, 'display_name' => string ]
+     *
+     * For backward compatibility, if $letterData['recipients'] is absent but $letterData['cc_list']
+     * is present (old plain-text array), the cc_list is preserved in template_data for PDF rendering
+     * only — no structured distribution records are created.
+     *
+     * @param array<string, mixed> $letterData
+     * @param array<string, mixed> $docAttributes
+     */
     public function generateOfficialLetter(
         array $letterData,
         array $docAttributes,
@@ -423,16 +441,20 @@ class TemplateService
         $template = $this->ensureCanonicalLetterTemplateExists($actor);
         $publishedVersion = $template->publishedVersion;
 
-        $refNumber = $this->documentRepository->generateReferenceNumber($docAttributes['sequence_key'] ?? 'DOC');
-
-        $pdfBinary = $this->renderOfficialLetterPdf($letterData, $refNumber, $actor);
-
         $categoryId = $docAttributes['category_id']
             ?? DB::table('document_categories')->where('active', 1)->value('id')
             ?? 1;
         $confidentialityId = $docAttributes['confidentiality_id']
             ?? DB::table('confidentiality_levels')->where('active', 1)->value('id')
             ?? 1;
+
+        $refNumber = $this->documentRepository->generateReferenceNumber(
+            $docAttributes['sequence_key'] ?? 'DOC',
+            isset($docAttributes['owner_unit_id']) ? (int) $docAttributes['owner_unit_id'] : null,
+            (int) $categoryId
+        );
+
+        $pdfBinary = $this->renderOfficialLetterPdf($letterData, $refNumber, $actor);
 
         $docPayload = array_merge($docAttributes, [
             'reference_number' => $refNumber,
@@ -465,6 +487,9 @@ class TemplateService
             );
         }
 
+        // Persist structured recipients (ለ / ግልባጭ)
+        $this->persistLetterRecipients($document, $letterData, $actor);
+
         // If requested, initiate the standard document approval workflow
         if ($submitForApproval) {
             $workflowEngine = app(WorkflowEngineService::class);
@@ -485,6 +510,43 @@ class TemplateService
         }
 
         return $document;
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal: persist structured recipients from letter data
+    // -------------------------------------------------------------------------
+
+    /**
+     * Persist structured DocumentRecipient rows from letter generation payload.
+     *
+     * Called inside generateOfficialLetter() after the document is created.
+     * Silently skips on any error so it never aborts letter creation.
+     */
+    private function persistLetterRecipients(Document $document, array $letterData, User $actor): void
+    {
+        $rawRecipients = $letterData['recipients'] ?? null;
+
+        // If the new structured recipients are present, persist them
+        if (is_array($rawRecipients) && ! empty($rawRecipients)) {
+            try {
+                app(\App\Services\DocumentDistributionService::class)
+                    ->syncRecipients($document, $rawRecipients, $actor);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning(
+                    'TemplateService: could not persist structured recipients: ' . $e->getMessage()
+                );
+            }
+            return;
+        }
+
+        // Legacy: cc_list is plain text — store in template_data for PDF rendering only;
+        // no structured distribution records created.
+        if (! empty($letterData['cc_list'])) {
+            \Illuminate\Support\Facades\Log::info(
+                "TemplateService: document {$document->id} has legacy cc_list (plain text). "
+                . "Use structured recipients[] for automatic distribution."
+            );
+        }
     }
 
     /**

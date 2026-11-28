@@ -26,6 +26,7 @@ import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import LoadingSkeleton from '@/components/ui/LoadingSkeleton.vue'
 import OfficialLetterA4Preview from '@/components/letters/OfficialLetterA4Preview.vue'
+import DocumentDistributionPanel from '@/components/documents/DocumentDistributionPanel.vue'
 import { formatDate, formatFileSize, downloadBlob, formatStatus } from '@/utils/formatters'
 import {
   Download,
@@ -646,12 +647,17 @@ async function handleProcessOcr(fileObjectId?: number) {
   }
   isProcessingOcr.value = true
   try {
-    await ocrApi.process(docId, currentVersionId.value, {
+    const res = await ocrApi.process(docId, currentVersionId.value, {
       file_object_id: fileObjectId,
       languages: 'eng+amh',
       sync: true,
     })
-    toast.success('OCR document extraction completed successfully.')
+    const extraction = (res.data as any)?.data
+    if (extraction?.processing_status === 'failed') {
+      toast.error(extraction.error_details || 'OCR extraction failed.')
+    } else {
+      toast.success('OCR document extraction completed successfully.')
+    }
     await loadOcrExtractions()
   } catch (err: any) {
     toast.error(err.response?.data?.message || 'Failed to process OCR extraction.')
@@ -902,6 +908,15 @@ onMounted(async () => {
  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
  <!-- Main Details (Left 2 cols) -->
  <div class="lg:col-span-2 space-y-6">
+ <!-- Institutional Distribution & CC Panel -->
+ <DocumentDistributionPanel
+   :document-id="document.id"
+   :latest-version-id="document.versions?.[0]?.id ?? null"
+   :owner-unit-id="document.owner_unit_id"
+   :lifecycle="document.lifecycle"
+   @issued="loadDocument"
+ />
+
  <!-- Official Institutional Letter Presentation Card (When Letter Template Present) -->
  <div v-if="isTemplateLetter" class="bg-surface border border-hairline rounded-xl p-6 space-y-4">
  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-hairline-subtle pb-3">

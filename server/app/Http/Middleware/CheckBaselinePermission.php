@@ -98,7 +98,15 @@ class CheckBaselinePermission
                 if (str_contains($path, 'acknowledge') && $request->route('movementId')) {
                     $targetUnitId = DocumentMovement::find((int) $request->route('movementId'))?->to_unit_id;
                 } else {
-                    $corr = Correspondence::with('document')->find($id);
+                    $corr = Correspondence::with('document.confidentiality')->find($id);
+                    if ($permission === 'correspondence.forward' && $corr?->document) {
+                        if (! $this->checkDocumentAccess($user, $corr->document, $permission)) {
+                            return $this->forbiddenDocumentResponse($corr->document, $permission);
+                        }
+
+                        return null;
+                    }
+
                     $ownerUnitId = $corr?->document?->owner_unit_id;
 
                     if ($ownerUnitId && $user->hasPermission($permission, (int) $ownerUnitId)) {

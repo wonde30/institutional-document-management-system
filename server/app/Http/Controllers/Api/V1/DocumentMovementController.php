@@ -9,6 +9,7 @@ use App\Models\AuditEvent;
 use App\Models\Document;
 use App\Models\DocumentMovement;
 use App\Models\MovementReceipt;
+use App\Models\OrganizationUnit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,7 +57,14 @@ class DocumentMovementController extends Controller
         ]);
 
         $actor = $request->user();
-        if ($actor && ! $actor->hasPermission('system.configure') && ! $actor->hasPermission('correspondence.forward', (int) $validated['from_unit_id'])) {
+        if (! OrganizationUnit::where('id', (int) $validated['to_unit_id'])->where('active', true)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Destination organizational unit is inactive or does not exist.',
+            ], 422);
+        }
+
+        if (! $document->canUserForwardFromUnit($actor, (int) $validated['from_unit_id'])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: You do not have permission to forward documents from the specified originating unit.',

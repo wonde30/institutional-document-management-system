@@ -116,6 +116,12 @@ export const navigationConfig: NavigationSection[] = [
         permission: 'documents.view',
       },
       {
+        name: 'Document inbox',
+        to: '/inbox',
+        icon: Inbox,
+        permission: 'documents.view',
+      },
+      {
         name: 'Templates',
         to: '/templates',
         icon: FileText,

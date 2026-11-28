@@ -18,6 +18,7 @@ class NotificationEvent extends Model
         'document_id',
         'actor_id',
         'occurred_at',
+        'idempotency_key',
     ];
 
     protected function casts(): array

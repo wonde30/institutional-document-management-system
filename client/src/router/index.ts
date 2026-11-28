@@ -108,6 +108,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'Document Repository', requiresAuth: true, permission: 'documents.view', group: 'Records' },
   },
   {
+    path: '/inbox',
+    name: 'documents.inbox',
+    component: () => import('@/views/documents/RecipientInboxView.vue'),
+    meta: { title: 'Document Inbox', requiresAuth: true, permission: 'documents.view', group: 'Records' },
+  },
+  {
     path: '/templates',
     name: 'templates.list',
     component: () => import('@/views/templates/TemplateBuilderView.vue'),

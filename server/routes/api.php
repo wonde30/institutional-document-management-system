@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\CorrespondenceController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DataTransferController;
 use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentDistributionController;
 use App\Http\Controllers\Api\V1\DocumentMovementController;
 use App\Http\Controllers\Api\V1\GlobalSearchController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -189,6 +190,8 @@ Route::prefix('v1')->group(function () {
         // Document Repository & Central Operations
         Route::get('documents', [DocumentController::class, 'index'])
             ->middleware('permission:documents.view');
+        Route::get('documents/inbox', [DocumentDistributionController::class, 'inbox'])
+            ->middleware('permission:documents.view');
         Route::post('documents', [DocumentController::class, 'store'])
             ->middleware('permission:documents.create');
         Route::get('documents/{id}', [DocumentController::class, 'show'])
@@ -221,6 +224,23 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:documents.view');
 
         // Document Movements & Custody Receipts
+        // ---- Document Recipients (ለ / ግልባጭ) & Distribution ----
+        Route::get('documents/{id}/recipients', [DocumentDistributionController::class, 'listRecipients'])
+            ->middleware('permission:documents.view');
+        Route::post('documents/{id}/recipients', [DocumentDistributionController::class, 'syncRecipients'])
+            ->middleware('permission:documents.update');
+        Route::delete('documents/{id}/recipients/{rid}', [DocumentDistributionController::class, 'removeRecipient'])
+            ->middleware('permission:documents.update');
+        Route::post('documents/{id}/versions/{vid}/issue', [DocumentDistributionController::class, 'issueVersion'])
+            ->middleware('permission:documents.issue|correspondence.dispatch|system.configure');
+        Route::get('documents/{id}/distributions', [DocumentDistributionController::class, 'listDistributions'])
+            ->middleware('permission:documents.view');
+        Route::post('documents/{id}/distributions/{did}/acknowledge', [DocumentDistributionController::class, 'acknowledge'])
+            ->middleware('permission:documents.view');
+        Route::post('documents/{id}/distributions/{did}/retry', [DocumentDistributionController::class, 'retryDistribution'])
+            ->middleware('permission:documents.issue|correspondence.dispatch|system.configure');
+        // -----------------------------------------------------------------------
+
         Route::get('documents/{id}/movements', [DocumentMovementController::class, 'index'])
             ->middleware('permission:documents.view');
         Route::post('documents/{id}/movements', [DocumentMovementController::class, 'store'])

@@ -158,6 +158,59 @@ class Document extends Model
         return $this->hasMany(DocumentGrant::class, 'document_id');
     }
 
+    // -------------------------------------------------------------------------
+    // Distribution relations
+    // -------------------------------------------------------------------------
+
+    /**
+     * Structured recipients (ለ / ግልባጭ) captured at preparation time.
+     *
+     * @return HasMany<DocumentRecipient, $this>
+     */
+    public function recipients(): HasMany
+    {
+        return $this->hasMany(DocumentRecipient::class, 'document_id')
+            ->orderByRaw("FIELD(recipient_type,'to','cc')")
+            ->orderBy('sort_order');
+    }
+
+    /**
+     * Primary recipients (ለ) only.
+     *
+     * @return HasMany<DocumentRecipient, $this>
+     */
+    public function primaryRecipients(): HasMany
+    {
+        return $this->hasMany(DocumentRecipient::class, 'document_id')
+            ->where('recipient_type', 'to')
+            ->orderBy('sort_order');
+    }
+
+    /**
+     * CC recipients (ግልባጭ) only.
+     *
+     * @return HasMany<DocumentRecipient, $this>
+     */
+    public function ccRecipients(): HasMany
+    {
+        return $this->hasMany(DocumentRecipient::class, 'document_id')
+            ->where('recipient_type', 'cc')
+            ->orderBy('sort_order');
+    }
+
+    /**
+     * Post-issuance distribution records across all versions of this document.
+     */
+    public function distributions(): \Illuminate\Database\Eloquent\Relations\HasManyThrough
+    {
+        return $this->hasManyThrough(
+            DocumentDistribution::class,
+            DocumentVersion::class,
+            'document_id',
+            'document_version_id'
+        );
+    }
+
     public function comments(): HasMany
     {
         return $this->hasMany(DocumentComment::class, 'document_id');
@@ -185,7 +238,7 @@ class Document extends Model
 
     public function movements(): HasMany
     {
-        return $this->hasMany(DocumentMovement::class, 'document_id');
+        return $this->hasMany(DocumentMovement::class, 'document_id')->orderBy('sent_at')->orderBy('id');
     }
 
     public function assignments(): HasMany
@@ -378,6 +431,33 @@ class Document extends Model
             return true;
         }
 
+        // H-2: Authorized receiving units (via incoming movement or delivered distribution)
+        // may forward the document if the caller has 'correspondence.forward' in that
+        // unit's scope (or globally), active membership if unit memberships exist,
+        // and confidentiality clearance.
+        if ($permission === 'correspondence.forward') {
+            if ($isHighConfidentiality && ! $this->hasConfidentialClearance($user, $ownerUnitId)) {
+                return false;
+            }
+
+            $hasGlobalForward = $user->hasPermission('correspondence.forward', null);
+
+            foreach ($this->getEligibleForwardingUnitIds() as $uId) {
+                if ($hasGlobalForward) {
+                    return true;
+                }
+
+                if ($user->hasPermission('correspondence.forward', $uId)) {
+                    $hasAnyMembershipInUnit = $user->memberships()->where('unit_id', $uId)->exists();
+                    if (! $hasAnyMembershipInUnit || in_array($uId, $userUnitIds, true)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         // Mutating/destructive operations (update, version, delete, share) NEVER transfer via creator/movement/assignment fallback
         if (! $isReadOnlyOp) {
             return false;
@@ -444,7 +524,117 @@ class Document extends Model
             }
         }
 
+        // 8. Official Document Distribution (delivered/read/acknowledged to user or user's unit)
+        $hasPersonalDistribution = DB::table('document_distributions as dd')
+            ->join('document_versions as dv', 'dv.id', '=', 'dd.document_version_id')
+            ->join('communication_parties as cp', 'cp.id', '=', 'dd.party_id')
+            ->where('dv.document_id', $this->id)
+            ->whereIn('dd.status', ['delivered', 'read', 'acknowledged'])
+            ->where('cp.user_id', $user->id)
+            ->exists();
+
+        if ($hasPersonalDistribution) {
+            return true;
+        }
+
+        if (! empty($userUnitIds)) {
+            $distributedUnitIds = DB::table('document_distributions as dd')
+                ->join('document_versions as dv', 'dv.id', '=', 'dd.document_version_id')
+                ->join('communication_parties as cp', 'cp.id', '=', 'dd.party_id')
+                ->where('dv.document_id', $this->id)
+                ->whereIn('dd.status', ['delivered', 'read', 'acknowledged'])
+                ->whereIn('cp.unit_id', $userUnitIds)
+                ->pluck('cp.unit_id')
+                ->filter()
+                ->all();
+
+            foreach ($distributedUnitIds as $dUnitId) {
+                if ($user->hasPermission($permission, (int) $dUnitId)) {
+                    if (! $isHighConfidentiality || $this->hasConfidentialClearance($user, $ownerUnitId)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
         return false;
+    }
+
+    /**
+     * Return all organizational unit IDs eligible to forward this document:
+     * owner unit, any unit that received a movement, or any unit with an active delivered distribution.
+     *
+     * @return list<int>
+     */
+    public function getEligibleForwardingUnitIds(): array
+    {
+        $unitIds = [(int) $this->owner_unit_id];
+
+        $movementUnitIds = DB::table('document_movements')
+            ->where('document_id', $this->id)
+            ->pluck('to_unit_id')
+            ->all();
+
+        $distributedUnitIds = DB::table('document_distributions as dd')
+            ->join('document_versions as dv', 'dv.id', '=', 'dd.document_version_id')
+            ->join('communication_parties as cp', 'cp.id', '=', 'dd.party_id')
+            ->where('dv.document_id', $this->id)
+            ->whereIn('dd.status', ['delivered', 'read', 'acknowledged'])
+            ->whereNotNull('cp.unit_id')
+            ->pluck('cp.unit_id')
+            ->all();
+
+        return collect(array_merge($unitIds, $movementUnitIds, $distributedUnitIds))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Determine whether an actor can forward this document from a specific sending unit.
+     */
+    public function canUserForwardFromUnit(?User $user, int $fromUnitId): bool
+    {
+        if (! $user || $user->status !== 'active') {
+            return false;
+        }
+
+        if (! $this->allowsUser($user, 'documents.view')) {
+            return false;
+        }
+
+        if (! in_array($fromUnitId, $this->getEligibleForwardingUnitIds(), true)) {
+            return false;
+        }
+
+        $ownerUnitId = (int) $this->owner_unit_id;
+        $confCode = $this->confidentiality?->code;
+        if (! $confCode && $this->confidentiality_id) {
+            $confCode = DB::table('confidentiality_levels')->where('id', $this->confidentiality_id)->value('code');
+        }
+        $isHighConfidentiality = in_array($confCode, ['confidential', 'restricted', 'secret', 'top_secret'], true);
+        if ($isHighConfidentiality && ! $this->hasConfidentialClearance($user, $ownerUnitId)) {
+            return false;
+        }
+
+        if ($user->hasPermission('system.configure') || $user->hasPermission('correspondence.forward', null)) {
+            return true;
+        }
+
+        if (! $user->hasPermission('correspondence.forward', $fromUnitId)) {
+            return false;
+        }
+
+        // If the user has membership records for this unit, at least one must be currently active
+        // (prevents expired or future-dated members from forwarding).
+        if ($user->memberships()->where('unit_id', $fromUnitId)->exists()
+            && ! in_array($fromUnitId, $user->getActiveMembershipUnitIds(), true)) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -497,6 +687,10 @@ class Document extends Model
                       $gq->where('user_id', $userId)
                          ->where('permission_id', $permId ?: 0)
                          ->where(fn ($sq) => $sq->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+                  })
+                  ->orWhereHas('distributions', function ($dq) use ($userId) {
+                      $dq->whereIn('document_distributions.status', ['delivered', 'read', 'acknowledged'])
+                         ->whereHas('party', fn ($pq) => $pq->where('user_id', $userId));
                   });
             });
         }
@@ -564,7 +758,11 @@ class Document extends Model
                               $aq->where(fn ($sq) => $sq->whereIn('assigned_unit_id', $permittedUnitIds)->orWhere('assigned_user_id', $userId));
                               $activeAssignmentFilter($aq);
                           })
-                          ->orWhereHas('grants', fn ($gq) => $gq->where('permission_id', $permId ?: 0)->where(fn ($sq) => $sq->where('user_id', $userId)->orWhereIn('unit_id', $permittedUnitIds))->where(fn ($sq) => $sq->whereNull('expires_at')->orWhere('expires_at', '>', now())));
+                          ->orWhereHas('grants', fn ($gq) => $gq->where('permission_id', $permId ?: 0)->where(fn ($sq) => $sq->where('user_id', $userId)->orWhereIn('unit_id', $permittedUnitIds))->where(fn ($sq) => $sq->whereNull('expires_at')->orWhere('expires_at', '>', now())))
+                          ->orWhereHas('distributions', function ($dq) use ($userId, $permittedUnitIds) {
+                              $dq->whereIn('document_distributions.status', ['delivered', 'read', 'acknowledged'])
+                                 ->whereHas('party', fn ($pq) => $pq->where('user_id', $userId)->orWhereIn('unit_id', $permittedUnitIds));
+                          });
                 }
             });
 
@@ -590,6 +788,10 @@ class Document extends Model
                                              $gq->where('user_id', $userId)
                                                 ->where('permission_id', $permId ?: 0)
                                                 ->where(fn ($sub) => $sub->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+                                         })
+                                         ->orWhereHas('distributions', function ($dq) use ($userId) {
+                                             $dq->whereIn('document_distributions.status', ['delivered', 'read', 'acknowledged'])
+                                                ->whereHas('party', fn ($pq) => $pq->where('user_id', $userId));
                                          });
                                   });
                               }

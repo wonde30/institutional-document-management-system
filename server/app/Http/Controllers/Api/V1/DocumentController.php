@@ -335,7 +335,25 @@ class DocumentController extends Controller
             'physicalOriginals.custodyEvents.location',
             'physicalOriginals.custodyEvents.custodian',
             'archiveEntry.collection',
+            'recipients.unit',
+            'recipients.user',
         ])->findOrFail($id);
+
+        $actor = request()->user();
+        if ($actor && ! $document->allowsUser($actor, 'documents.view')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Forbidden: You do not have permission to view this document.',
+            ], 403);
+        }
+
+        if ($actor) {
+            try {
+                app(\App\Services\DocumentDistributionService::class)->recordReadForDocument($document, $actor);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to record distribution read status: ' . $e->getMessage());
+            }
+        }
 
         return response()->json([
             'success' => true,
@@ -619,6 +637,12 @@ class DocumentController extends Controller
                 'action' => 'documents.downloaded',
                 'error' => $e->getMessage()
             ]);
+        }
+
+        try {
+            app(\App\Services\DocumentDistributionService::class)->recordReadForDocument($doc, $actor);
+        } catch (\Throwable $e) {
+            \Log::warning('Failed to record distribution read status on download: ' . $e->getMessage());
         }
 
         return app(\App\Services\FileSecurityService::class)->createDownloadResponse($file);

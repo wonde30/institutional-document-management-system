@@ -494,7 +494,14 @@ class CorrespondenceController extends Controller
         ]);
 
         $actor = $request->user();
-        if ($actor && ! $actor->hasPermission('system.configure') && ! $actor->hasPermission('correspondence.forward', (int) $validated['from_unit_id'])) {
+        if (! \App\Models\OrganizationUnit::where('id', (int) $validated['to_unit_id'])->where('active', true)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Destination organizational unit is inactive or does not exist.',
+            ], 422);
+        }
+
+        if (! $corr->document || ! $corr->document->canUserForwardFromUnit($actor, (int) $validated['from_unit_id'])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Forbidden: You do not have permission to forward correspondence from the specified originating unit.',

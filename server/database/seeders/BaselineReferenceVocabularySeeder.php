@@ -51,6 +51,7 @@ class BaselineReferenceVocabularySeeder extends Seeder
             ['code' => 'documents.download', 'name' => 'Documents download', 'active' => 1],
             ['code' => 'documents.version', 'name' => 'Documents version', 'active' => 1],
             ['code' => 'documents.share', 'name' => 'Documents share', 'active' => 1],
+            ['code' => 'documents.issue', 'name' => 'Documents issue', 'active' => 1],
             ['code' => 'correspondence.view', 'name' => 'Correspondence view', 'active' => 1],
             ['code' => 'correspondence.register', 'name' => 'Correspondence register', 'active' => 1],
             ['code' => 'correspondence.send', 'name' => 'Correspondence send', 'active' => 1],

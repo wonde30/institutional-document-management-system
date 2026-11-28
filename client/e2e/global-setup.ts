@@ -99,7 +99,8 @@ export default async function globalSetup() {
           'Ensure InstitutionalCredentialSeeder has been run against wu_dms_e2e.'
       )
     }
-    console.log('[E2E globalSetup] ✓ Admin credential verified against wu_dms_e2e')
+    await context.storageState({ path: 'test-results/.auth/admin.json' })
+    console.log('[E2E globalSetup] ✓ Admin credential verified and storageState saved')
   } finally {
     await context.close()
     await browser.close()
