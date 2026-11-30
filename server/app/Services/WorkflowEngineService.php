@@ -165,6 +165,11 @@ class WorkflowEngineService
      */
     public function delegateTask(WorkflowTask $task, int $targetUserId, ?string $reason, User $actor): WorkflowTask
     {
+        $targetUser = User::find($targetUserId);
+        if (! $targetUser || $targetUser->status !== 'active') {
+            throw new HttpException(422, 'Delegate user must be an active institutional account.');
+        }
+
         $now = now()->format('Y-m-d H:i:s.u');
 
         return DB::transaction(function () use ($task, $targetUserId, $reason, $actor, $now) {
@@ -214,6 +219,11 @@ class WorkflowEngineService
      */
     public function reassignTask(WorkflowTask $task, int $targetUserId, ?string $reason, User $actor): WorkflowTask
     {
+        $targetUser = User::find($targetUserId);
+        if (! $targetUser || $targetUser->status !== 'active') {
+            throw new HttpException(422, 'Reassignment target user must be an active institutional account.');
+        }
+
         $now = now()->format('Y-m-d H:i:s.u');
 
         return DB::transaction(function () use ($task, $targetUserId, $reason, $actor, $now) {
@@ -454,6 +464,21 @@ class WorkflowEngineService
                 throw new HttpException(403, 'Forbidden: You are not authorized to decide this workflow task.');
             }
 
+            // Enforce high-confidentiality clearance on attached documents
+            if ($doc) {
+                $doc->loadMissing('confidentiality');
+                if (in_array($doc->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)) {
+                    $hasSensitiveClearance = $actor->hasPermission('system.configure')
+                        || $actor->hasPermission('staff.view_sensitive', (int) $doc->owner_unit_id)
+                        || (int) $doc->custodian_id === (int) $actor->id
+                        || (int) $doc->created_by === (int) $actor->id;
+
+                    if (! $hasSensitiveClearance) {
+                        throw new HttpException(403, 'Forbidden: High confidentiality document access restricted.');
+                    }
+                }
+            }
+
             // Committee restriction: if multiple participants are assigned, only registered participants or delegates can vote
             if ($totalParticipantCount > 1 && ! $effectiveParticipant) {
                 throw new HttpException(403, 'Forbidden: You are not a designated participant or delegate on this committee task.');
@@ -566,15 +591,21 @@ class WorkflowEngineService
                 } elseif ($rejections >= $totalParticipantCount) {
                     $consensusReached = true;
                     $finalOutcome = 'reject';
+                } elseif ($returns > 0 && ($returns + $rejections) >= $totalParticipantCount) {
+                    $consensusReached = true;
+                    $finalOutcome = 'return';
                 }
             } elseif ($policy === 'majority') {
                 $half = $totalParticipantCount / 2;
                 if ($approvals > $half) {
                     $consensusReached = true;
                     $finalOutcome = 'approve';
-                } elseif ($rejections >= $half) {
+                } elseif ($rejections > $half || ($rejections >= $half && $returns === 0)) {
                     $consensusReached = true;
                     $finalOutcome = 'reject';
+                } elseif ($returns > $half || ($returns >= $half && $rejections === 0) || (($returns + $rejections) > $half && $returns > $rejections)) {
+                    $consensusReached = true;
+                    $finalOutcome = 'return';
                 }
             } elseif ($policy === 'quorum') {
                 $totalVotes = $approvals + $rejections + $returns;
@@ -585,9 +616,12 @@ class WorkflowEngineService
                 $pctMet = $totalParticipantCount > 0 ? (($totalVotes / $totalParticipantCount) * 100) >= $quorumPct : true;
 
                 if ($countMet && $pctMet) {
-                    if ($approvals > $rejections) {
+                    if ($approvals > $rejections && $approvals >= $returns) {
                         $consensusReached = true;
                         $finalOutcome = 'approve';
+                    } elseif ($returns > $approvals && $returns >= $rejections) {
+                        $consensusReached = true;
+                        $finalOutcome = 'return';
                     } elseif ($rejections >= $approvals) {
                         $consensusReached = true;
                         $finalOutcome = 'reject';

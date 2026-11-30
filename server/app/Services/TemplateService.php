@@ -448,16 +448,7 @@ class TemplateService
             ?? DB::table('confidentiality_levels')->where('active', 1)->value('id')
             ?? 1;
 
-        $refNumber = $this->documentRepository->generateReferenceNumber(
-            $docAttributes['sequence_key'] ?? 'DOC',
-            isset($docAttributes['owner_unit_id']) ? (int) $docAttributes['owner_unit_id'] : null,
-            (int) $categoryId
-        );
-
-        $pdfBinary = $this->renderOfficialLetterPdf($letterData, $refNumber, $actor);
-
         $docPayload = array_merge($docAttributes, [
-            'reference_number' => $refNumber,
             'title' => $docAttributes['title'] ?? ('Official Letter: ' . ($letterData['subject'] ?? 'WU Letter')),
             'summary' => $docAttributes['summary'] ?? ($letterData['subject'] ?? 'Official Institutional Letter'),
             'category_id' => $categoryId,
@@ -471,43 +462,57 @@ class TemplateService
             'change_note' => 'Generated official university letter matching Wollo University institutional reference standard.',
         ]);
 
-        $document = $this->documentRepository->registerDocument($docPayload, null, $actor);
-
-        // Bind rendered PDF to Version 1
-        $initialVersion = $document->versions()->first();
-        if ($initialVersion) {
-            $this->documentRepository->attachFileToVersion(
-                $initialVersion,
-                $pdfBinary,
-                $actor->id,
-                'primary',
-                1,
-                Str::slug($document->title) . '.pdf',
-                'application/pdf'
+        $document = DB::transaction(function () use ($docAttributes, $letterData, $docPayload, $actor, $submitForApproval) {
+            $refNumber = $this->documentRepository->generateReferenceNumber(
+                $docAttributes['sequence_key'] ?? 'DOC',
+                isset($docAttributes['owner_unit_id']) ? (int) $docAttributes['owner_unit_id'] : null,
+                (int) $docPayload['category_id']
             );
-        }
 
-        // Persist structured recipients (ለ / ግልባጭ)
-        $this->persistLetterRecipients($document, $letterData, $actor);
+            $pdfBinary = $this->renderOfficialLetterPdf($letterData, $refNumber, $actor);
 
-        // If requested, initiate the standard document approval workflow
-        if ($submitForApproval) {
-            $workflowEngine = app(WorkflowEngineService::class);
-            $standardWf = DB::table('workflow_definitions')->where('code', 'standard_doc_approval')->first();
-            $hasVersion = $standardWf ? DB::table('workflow_versions')->where('definition_id', $standardWf->id)->exists() : false;
-            if ($standardWf && $hasVersion && $initialVersion) {
-                try {
+            $docPayload['reference_number'] = $refNumber;
+            $document = $this->documentRepository->registerDocument($docPayload, null, $actor);
+
+            // Bind rendered PDF to Version 1
+            $initialVersion = $document->versions()->first();
+            if ($initialVersion) {
+                $this->documentRepository->attachFileToVersion(
+                    $initialVersion,
+                    $pdfBinary,
+                    $actor->id,
+                    'primary',
+                    1,
+                    Str::slug($document->title) . '.pdf',
+                    'application/pdf'
+                );
+            }
+
+            // Persist structured recipients (ለ / ግልባጭ) atomically with letter creation
+            $this->persistLetterRecipients($document, $letterData, $actor);
+
+            // If requested, initiate the standard document approval workflow
+            if ($submitForApproval) {
+                $workflowEngine = app(WorkflowEngineService::class);
+                $standardWf = DB::table('workflow_definitions')->where('code', 'standard_doc_approval')->first();
+                $hasVersion = $standardWf
+                    ? DB::table('workflow_versions')
+                        ->where('definition_id', $standardWf->id)
+                        ->where(fn ($q) => $q->where('status', 'published')->orWhereNotNull('published_at'))
+                        ->exists()
+                    : false;
+                if ($standardWf && $hasVersion && $initialVersion) {
                     $workflowEngine->startInstance(
                         (int) $standardWf->id,
                         (int) $initialVersion->id,
                         null,
                         $actor
                     );
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('Workflow initiation skipped: ' . $e->getMessage());
                 }
             }
-        }
+
+            return $document;
+        });
 
         return $document;
     }
@@ -528,14 +533,8 @@ class TemplateService
 
         // If the new structured recipients are present, persist them
         if (is_array($rawRecipients) && ! empty($rawRecipients)) {
-            try {
-                app(\App\Services\DocumentDistributionService::class)
-                    ->syncRecipients($document, $rawRecipients, $actor);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning(
-                    'TemplateService: could not persist structured recipients: ' . $e->getMessage()
-                );
-            }
+            app(\App\Services\DocumentDistributionService::class)
+                ->syncRecipients($document, $rawRecipients, $actor);
             return;
         }
 
@@ -595,7 +594,10 @@ class TemplateService
 </html>
 HTML;
 
-        return Pdf::loadHTML($fullHtml)->setPaper('a4', 'portrait')->output();
+        return Pdf::setOption([
+            'isRemoteEnabled' => false,
+            'chroot' => realpath(base_path()) ?: base_path(),
+        ])->loadHTML($fullHtml)->setPaper('a4', 'portrait')->output();
     }
 
     /**

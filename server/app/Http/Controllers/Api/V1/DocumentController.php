@@ -128,7 +128,8 @@ class DocumentController extends Controller
             $sortBy = 'registered_at';
         }
 
-        $documents = $query->orderBy($sortBy, $sortOrder)->paginate($request->query('per_page', 25));
+        $perPage = min(max((int) $request->query('per_page', 25), 1), 100);
+        $documents = $query->orderBy($sortBy, $sortOrder)->paginate($perPage);
 
         return response()->json([
             'success' => true,
@@ -542,9 +543,17 @@ class DocumentController extends Controller
         $hasCorrAccess = false;
         if ($doc->correspondence) {
             $ownerUnitId = (int) $doc->owner_unit_id;
-            $hasCorrAccess = $actor->hasPermission('correspondence.view', $ownerUnitId)
-                || $actor->hasPermission('correspondence.register', $ownerUnitId)
-                || $actor->hasPermission('correspondence.dispatch', $ownerUnitId);
+            $hasSensitiveClearance = ! in_array($doc->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)
+                || $actor->hasPermission('system.configure')
+                || $actor->hasPermission('staff.view_sensitive', $ownerUnitId)
+                || (int) $doc->custodian_id === (int) $actor->id
+                || (int) $doc->created_by === (int) $actor->id;
+
+            if ($hasSensitiveClearance) {
+                $hasCorrAccess = $actor->hasPermission('correspondence.view', $ownerUnitId)
+                    || $actor->hasPermission('correspondence.register', $ownerUnitId)
+                    || $actor->hasPermission('correspondence.dispatch', $ownerUnitId);
+            }
         }
 
         if (! $hasDocDownload && ! $hasCorrAccess) {

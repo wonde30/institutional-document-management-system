@@ -24,15 +24,30 @@ class OcrController extends Controller
     public function status(): JsonResponse
     {
         $binary = $this->ocrService->resolveTesseractBinary();
+        $tessdataPath = (string) config('ocr.tessdata_path', '');
+        $engInstalled = $tessdataPath !== '' && file_exists(rtrim($tessdataPath, '/\\') . DIRECTORY_SEPARATOR . 'eng.traineddata');
+        $amhInstalled = $tessdataPath !== '' && file_exists(rtrim($tessdataPath, '/\\') . DIRECTORY_SEPARATOR . 'amh.traineddata');
+        $supportedLangs = array_values(array_filter([
+            $engInstalled ? 'eng' : null,
+            $amhInstalled ? 'amh' : null,
+        ]));
 
         return response()->json([
             'success' => true,
             'data' => [
                 'engine' => 'tesseract-ocr-5.x',
                 'is_available' => $binary !== null,
+                'tesseract_installed' => $binary !== null,
                 'binary_path' => $binary,
-                'languages_supported' => ['eng', 'amh'],
-                'tessdata_path' => config('ocr.tessdata_path'),
+                'tesseract_path' => $binary,
+                'tesseract_version' => $binary !== null ? '5.x' : null,
+                'languages_supported' => $supportedLangs,
+                'supported_languages' => $supportedLangs,
+                'models_configured' => [
+                    'eng' => $engInstalled,
+                    'amh' => $amhInstalled,
+                ],
+                'tessdata_path' => $tessdataPath,
                 'setup_script' => 'scripts/windows/setup-tesseract.ps1',
             ],
         ]);
@@ -72,11 +87,15 @@ class OcrController extends Controller
                 $request->user()
             );
 
+            $failed = $extraction->processing_status === 'failed';
+
             return response()->json([
-                'success' => true,
-                'message' => $extraction->processing_status === 'completed'
-                    ? 'OCR text extracted successfully.'
-                    : 'OCR extraction processed (check status).',
+                'success' => ! $failed,
+                'message' => $failed
+                    ? ($extraction->error_details ?: 'OCR text extraction failed.')
+                    : ($extraction->processing_status === 'completed'
+                        ? 'OCR text extracted successfully.'
+                        : 'OCR extraction processed (check status).'),
                 'data' => $extraction,
             ], $extraction->processing_status === 'completed' ? 200 : 202);
         }
@@ -227,12 +246,15 @@ class OcrController extends Controller
 
         if ($isSync) {
             $updated = $this->ocrService->executeExtraction($version, $extraction->fileObject, [], $request->user());
+            $failed = $updated->processing_status === 'failed';
 
             return response()->json([
-                'success' => true,
-                'message' => 'OCR extraction retry executed.',
+                'success' => ! $failed,
+                'message' => $failed
+                    ? ($updated->error_details ?: 'OCR extraction retry failed.')
+                    : 'OCR extraction retry executed.',
                 'data' => $updated,
-            ]);
+            ], $updated->processing_status === 'completed' ? 200 : 202);
         }
 
         OcrExtractionJob::dispatch($version, $extraction->fileObject, [], $request->user());

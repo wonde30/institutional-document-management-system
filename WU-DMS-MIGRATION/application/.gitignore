@@ -1,0 +1,81 @@
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+*.key
+demo_credentials.json
+.demo_credentials.json
+server/storage/demo_credentials.json
+
+# Dependencies
+server/vendor/
+client/node_modules/
+
+# Server build & runtime
+server/public/build/
+server/public/hot/
+server/public/storage/
+server/storage/*.key
+server/storage/logs/*
+!server/storage/logs/audit_ledger.md
+!server/storage/logs/access_changes.md
+!server/storage/logs/.gitignore
+server/storage/framework/cache/
+server/storage/framework/sessions/
+server/storage/framework/views/
+server/storage/pail/
+server/bootstrap/cache/
+server/.phpunit.cache/
+server/.phpunit.result.cache
+
+# Client build
+client/dist/
+client/.env
+client/.env.local
+client/*.local
+client/coverage/
+
+# Logs
+*.log
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# AI/Agent artifacts (never commit)
+.claude
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+.cursor
+.cursorrules
+.windsurf
+.windsurfrules
+.aider*
+.continue
+.clinerules
+.roo
+.kiro
+.codex
+.mcp.json
+mcp.json
+
+
+# ============================================================
+# Root-level exclusions — local only, never publish to GitHub
+# Added 2026-11-26 as part of repository cleanup
+# ============================================================
+.github/
+tools/
+docker/
+docker-compose.yml
+*.sql
+*.bak
+
+# Server local inspection and debug scripts (never commit)
+server/check_users.php
+server/inspect_*.php
+
+/docs/

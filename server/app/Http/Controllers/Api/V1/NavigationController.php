@@ -131,6 +131,12 @@ class NavigationController extends Controller
                         'permission' => 'documents.view',
                     ],
                     [
+                        'name' => 'Document inbox',
+                        'to' => '/inbox',
+                        'icon' => 'Inbox',
+                        'permission' => 'documents.view',
+                    ],
+                    [
                         'name' => 'Templates',
                         'to' => '/templates',
                         'icon' => 'FileText',
@@ -263,7 +269,7 @@ class NavigationController extends Controller
                         'name' => 'Reference data',
                         'to' => '/admin/reference-data',
                         'icon' => 'Database',
-                        'permission' => 'roles.view',
+                        'permission' => 'system.configure',
                     ],
                     [
                         'name' => 'Audit log',

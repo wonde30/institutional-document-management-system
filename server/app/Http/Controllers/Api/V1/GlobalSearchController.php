@@ -52,19 +52,22 @@ class GlobalSearchController extends Controller
             $query->whereDate('document_date', '<=', $request->query('to_date'));
         }
 
-        $term = $request->query('q') ?: $request->query('search');
-        if (! empty($term)) {
+        $term = trim((string) ($request->query('q') ?: $request->query('search', '')));
+        if ($term !== '') {
             $escapeLike = static fn (string $value): string => str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
-            $escapedTerm = $escapeLike((string) $term);
-            $normalizedTerm = $escapeLike($this->ocrService->normalizeEthiopicText((string) $term));
+            $escapedTerm = $escapeLike($term);
+            $normalizedRaw = trim($this->ocrService->normalizeEthiopicText($term));
+            $normalizedTerm = $normalizedRaw !== '' ? $escapeLike($normalizedRaw) : '';
 
             $query->where(function ($q) use ($escapedTerm, $normalizedTerm) {
                 $q->where('title', 'like', "%{$escapedTerm}%")
                   ->orWhere('reference_number', 'like', "%{$escapedTerm}%")
                   ->orWhere('summary', 'like', "%{$escapedTerm}%")
                   ->orWhereHas('versions.textExtractions', function ($eq) use ($normalizedTerm, $escapedTerm) {
-                      $eq->where('searchable_text', 'like', "%{$normalizedTerm}%")
-                         ->orWhere('raw_text', 'like', "%{$escapedTerm}%");
+                      $eq->where('raw_text', 'like', "%{$escapedTerm}%");
+                      if ($normalizedTerm !== '') {
+                          $eq->orWhere('searchable_text', 'like', "%{$normalizedTerm}%");
+                      }
                   });
             });
         }

@@ -330,7 +330,7 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/reference-data',
     name: 'admin.reference_data',
     component: () => import('@/views/admin/ReferenceDataView.vue'),
-    meta: { title: 'Reference Catalogs', requiresAuth: true, permission: 'roles.view', group: 'Administration' },
+    meta: { title: 'Reference Catalogs', requiresAuth: true, permission: 'system.configure', group: 'Administration' },
   },
   {
     path: '/admin/audit',

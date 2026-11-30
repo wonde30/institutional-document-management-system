@@ -56,20 +56,20 @@ class WorkflowParallelBranchAndJoinTest extends TestCase
 
         $this->admin = User::firstOrCreate(
             ['email' => 'admin_wf@wu.edu.et'],
-            ['name' => 'Admin User', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id]
+            ['name' => 'Admin User', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id, 'status' => 'active']
         );
         $this->assignRoleToUser($this->admin, 'admin');
 
         $this->reviewer1 = User::firstOrCreate(
             ['email' => 'rev1@wu.edu.et'],
-            ['name' => 'Legal Officer', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id]
+            ['name' => 'Legal Officer', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id, 'status' => 'active']
         );
         $this->assignRoleToUser($this->reviewer1, 'staff');
         $this->grantPermissionToUser($this->reviewer1, 'workflow.review');
 
         $this->reviewer2 = User::firstOrCreate(
             ['email' => 'rev2@wu.edu.et'],
-            ['name' => 'Finance Officer', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id]
+            ['name' => 'Finance Officer', 'password' => bcrypt('password'), 'primary_unit_id' => $unit->id, 'status' => 'active']
         );
         $this->assignRoleToUser($this->reviewer2, 'staff');
         $this->grantPermissionToUser($this->reviewer2, 'workflow.review');

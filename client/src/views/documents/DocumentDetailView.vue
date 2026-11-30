@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { documentsApi, archiveApi, ocrApi, institutionalApi, workflowApi, usersApi } from '@/api/client'
 import type {
@@ -68,7 +68,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 const metaStore = useMetadataStore()
 const toast = useToast()
-const docId = Number(route.params.id)
+const docId = computed(() => Number(route.params.id))
 
 const document = ref<Document | null>(null)
 const isLoading = ref(true)
@@ -165,7 +165,7 @@ async function submitEditMetadata() {
       lifecycle: editMetadataForm.value.lifecycle,
       lock_version: document.value.lock_version,
     }
-    await documentsApi.update(docId, payload)
+    await documentsApi.update(docId.value, payload)
     toast.success('Document metadata updated successfully.')
     showEditMetadataModal.value = false
     await loadDocument()
@@ -278,7 +278,7 @@ async function runVersionComparison() {
   }
   isComparing.value = true
   try {
-    const res = await documentsApi.compareVersions(docId, Number(compareVersionA.value), Number(compareVersionB.value))
+    const res = await documentsApi.compareVersions(docId.value, Number(compareVersionA.value), Number(compareVersionB.value))
     comparisonResult.value = res.data.data
   } catch (err: any) {
     toast.error(err.response?.data?.message || 'Failed to compare document versions.')
@@ -294,7 +294,7 @@ const fileIntegrityResults = ref<Record<number, { outcome: string; message: stri
 async function verifyFileIntegrity(fileId: number) {
   verifyingFileId.value = fileId
   try {
-    const res = await documentsApi.verifyFileIntegrity(docId, fileId)
+    const res = await documentsApi.verifyFileIntegrity(docId.value, fileId)
     fileIntegrityResults.value[fileId] = {
       outcome: res.data.data.outcome,
       message: res.data.message || '',
@@ -328,7 +328,7 @@ async function submitAddRelation() {
   }
   isSubmittingRelation.value = true
   try {
-    await documentsApi.addRelation(docId, {
+    await documentsApi.addRelation(docId.value, {
       target_document_id: Number(relationForm.value.target_document_id),
       relation_type: relationForm.value.relation_type,
     })
@@ -347,7 +347,7 @@ async function removeRelation(targetId: number) {
   if (!confirm('Are you sure you want to remove this document relation?')) return
   isRemovingRelation.value = targetId
   try {
-    await documentsApi.removeRelation(docId, targetId)
+    await documentsApi.removeRelation(docId.value, targetId)
     toast.success('Document relationship removed.')
     await loadDocument()
   } catch (err: any) {
@@ -377,7 +377,7 @@ async function loadDocument() {
  errorMessage.value = null
  errorCode.value = null
  try {
-  const res = await documentsApi.get(docId)
+  const res = await documentsApi.get(docId.value)
   document.value = res.data.data
   if (document.value?.physical_originals && document.value.physical_originals.length > 0) {
     selectedPhysicalOriginalId.value = document.value.physical_originals[0].id
@@ -434,7 +434,7 @@ async function submitNewVersion() {
  formData.append('change_note', changeNote.value.trim())
  formData.append('purpose', 'primary')
 
- await documentsApi.uploadVersion(docId, formData)
+ await documentsApi.uploadVersion(docId.value, formData)
  toast.success('New document version committed successfully.')
  showVersionModal.value = false
  versionFile.value = null
@@ -486,7 +486,7 @@ async function submitArchiveTransfer() {
  isArchiving.value = true
  try {
  await archiveApi.transfer({
- document_id: docId,
+ document_id: docId.value,
  collection_id: Number(selectedCollectionId.value),
  retention_policy_id: Number(selectedPolicyVersionId.value),
  next_review_at: new Date(Date.now() + 10 * 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
@@ -509,7 +509,7 @@ async function loadTimeline() {
   if (typeof documentsApi.timeline !== 'function') return
   isLoadingTimeline.value = true
   try {
-    const res = await documentsApi.timeline(docId)
+    const res = await documentsApi.timeline(docId.value)
     timelineEvents.value = res.data.data || []
   } catch (err) {
     console.warn('Failed to load document timeline:', err)
@@ -551,7 +551,7 @@ async function submitDigitize() {
       formData.append('verification_note', digitizeVerificationNote.value.trim())
     }
 
-    await documentsApi.digitize(docId, formData)
+    await documentsApi.digitize(docId.value, formData)
     toast.success('Paper original digitized successfully. Version 2 generated.')
     showDigitizeModal.value = false
     digitizeFile.value = null
@@ -631,7 +631,7 @@ async function loadOcrExtractions() {
   }
   isLoadingOcr.value = true
   try {
-    const res = await ocrApi.extractions(docId, currentVersionId.value)
+    const res = await ocrApi.extractions(docId.value, currentVersionId.value)
     ocrExtractions.value = (res.data as any).data || []
   } catch (err) {
     console.warn('Failed to load OCR extractions:', err)
@@ -647,7 +647,7 @@ async function handleProcessOcr(fileObjectId?: number) {
   }
   isProcessingOcr.value = true
   try {
-    const res = await ocrApi.process(docId, currentVersionId.value, {
+    const res = await ocrApi.process(docId.value, currentVersionId.value, {
       file_object_id: fileObjectId,
       languages: 'eng+amh',
       sync: true,
@@ -671,11 +671,17 @@ async function handleRetryOcr(extractionId: number) {
   if (!currentVersionId.value) return
   isProcessingOcr.value = true
   try {
-    await ocrApi.retry(docId, currentVersionId.value, extractionId, { sync: true })
-    toast.success('OCR extraction retry initiated.')
+    const res = await ocrApi.retry(docId.value, currentVersionId.value, extractionId, { sync: true })
+    const extraction = (res.data as any)?.data
+    if (extraction?.processing_status === 'failed') {
+      toast.error(extraction.error_details || 'OCR extraction retry failed.')
+    } else {
+      toast.success('OCR extraction retry completed.')
+    }
     await loadOcrExtractions()
   } catch (err: any) {
     toast.error(err.response?.data?.message || 'Failed to retry OCR.')
+    await loadOcrExtractions()
   } finally {
     isProcessingOcr.value = false
   }
@@ -697,7 +703,7 @@ async function submitOcrVerify() {
   isVerifyingOcr.value = true
   try {
     if (!currentVersionId.value) return
-    await ocrApi.verify(docId, currentVersionId.value, selectedOcrExtraction.value.id, {
+    await ocrApi.verify(docId.value, currentVersionId.value, selectedOcrExtraction.value.id, {
       verified_text: ocrCorrectedText.value,
       notes: ocrVerificationNotes.value.trim() || undefined,
     })
@@ -757,7 +763,7 @@ async function loadSignatures() {
   try {
     const res = await institutionalApi.signatures()
     const allSigs = (res.data as any)?.data?.signatures || []
-    signatures.value = allSigs.filter((s: any) => s.document_id === docId || s.document_version?.document_id === docId)
+    signatures.value = allSigs.filter((s: any) => s.document_id === docId.value || s.document_version?.document_id === docId.value)
   } catch (err) {
     console.warn('Failed to load signatures:', err)
   } finally {
@@ -778,13 +784,26 @@ async function handleVerifySig(sigId: number) {
   }
 }
 
-onMounted(async () => {
-  metaStore.loadAll()
+async function reloadAllDocumentViews() {
   await loadDocument()
   loadTimeline()
   loadOcrExtractions()
   loadSignatures()
+}
+
+onMounted(() => {
+  metaStore.loadAll()
+  reloadAllDocumentViews()
 })
+
+watch(
+  () => route.params.id,
+  (newId, oldId) => {
+    if (newId && newId !== oldId) {
+      reloadAllDocumentViews()
+    }
+  }
+)
 </script>
 
 <template>

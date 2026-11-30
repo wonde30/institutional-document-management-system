@@ -464,9 +464,46 @@ class TemplateController extends Controller
             'has_stamp' => 'nullable|boolean',
         ]);
 
+        $previewPayload = $validated;
+        $structuredRecipients = $validated['recipients'] ?? [];
+        if (! empty($structuredRecipients)) {
+            $unitNames = \App\Models\OrganizationUnit::whereIn(
+                'id',
+                collect($structuredRecipients)->pluck('unit_id')->filter()->all()
+            )->pluck('name', 'id');
+            $userNames = \App\Models\User::whereIn(
+                'id',
+                collect($structuredRecipients)->pluck('user_id')->filter()->all()
+            )->pluck('name', 'id');
+
+            $resolvedRecipients = array_map(function (array $rec) use ($unitNames, $userNames) {
+                if (empty($rec['display_name'])) {
+                    if (! empty($rec['unit_id']) && isset($unitNames[$rec['unit_id']])) {
+                        $rec['display_name'] = $unitNames[$rec['unit_id']];
+                    } elseif (! empty($rec['user_id']) && isset($userNames[$rec['user_id']])) {
+                        $rec['display_name'] = $userNames[$rec['user_id']];
+                    }
+                }
+                return $rec;
+            }, $structuredRecipients);
+
+            if (empty($previewPayload['recipient_lead']) && empty($previewPayload['recipient_name'])) {
+                $derivedLead = collect($resolvedRecipients)->where('recipient_type', 'to')->pluck('display_name')->filter()->first();
+                if ($derivedLead) {
+                    $previewPayload['recipient_lead'] = $derivedLead;
+                }
+            }
+            if (empty($previewPayload['cc_list'])) {
+                $derivedCc = collect($resolvedRecipients)->where('recipient_type', 'cc')->pluck('display_name')->filter()->values()->all();
+                if (! empty($derivedCc)) {
+                    $previewPayload['cc_list'] = $derivedCc;
+                }
+            }
+        }
+
         $pdfBinary = $this->templateService->renderOfficialLetterPdf(
-            $validated,
-            $validated['reference_number'] ?? 'WU/DOC/PREVIEW'
+            $previewPayload,
+            $previewPayload['reference_number'] ?? 'WU/DOC/PREVIEW'
         );
 
         return response()->json([
@@ -544,6 +581,24 @@ class TemplateController extends Controller
                 ], 422);
             }
         }
+
+        $unitNames = ! empty($structuredRecipients)
+            ? \App\Models\OrganizationUnit::whereIn('id', collect($structuredRecipients)->pluck('unit_id')->filter()->all())->pluck('name', 'id')
+            : collect();
+        $userNames = ! empty($structuredRecipients)
+            ? \App\Models\User::whereIn('id', collect($structuredRecipients)->pluck('user_id')->filter()->all())->pluck('name', 'id')
+            : collect();
+
+        $structuredRecipients = array_map(function (array $rec) use ($unitNames, $userNames) {
+            if (empty($rec['display_name'])) {
+                if (! empty($rec['unit_id']) && isset($unitNames[$rec['unit_id']])) {
+                    $rec['display_name'] = $unitNames[$rec['unit_id']];
+                } elseif (! empty($rec['user_id']) && isset($userNames[$rec['user_id']])) {
+                    $rec['display_name'] = $userNames[$rec['user_id']];
+                }
+            }
+            return $rec;
+        }, $structuredRecipients);
 
         $derivedToLead = collect($structuredRecipients)
             ->where('recipient_type', 'to')

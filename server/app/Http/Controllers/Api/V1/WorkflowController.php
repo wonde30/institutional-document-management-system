@@ -88,9 +88,30 @@ class WorkflowController extends Controller
             }
         }
 
+        if ($actor && ! $actor->hasPermission('system.configure')) {
+            $sensitiveUnitIds = $actor->getPermittedUnitIds('staff.view_sensitive');
+            if ($sensitiveUnitIds !== null) {
+                $highConfIds = \App\Models\Document::getHighConfidentialityIds();
+                if (! empty($highConfIds)) {
+                    $query->where(function ($cq) use ($actor, $sensitiveUnitIds, $highConfIds) {
+                        $cq->whereDoesntHave('instance.documentVersion.document')
+                           ->orWhereHas('instance.documentVersion.document', function ($dq) use ($actor, $sensitiveUnitIds, $highConfIds) {
+                               $dq->whereNotIn('confidentiality_id', $highConfIds)
+                                  ->orWhere('custodian_id', $actor->id)
+                                  ->orWhere('created_by', $actor->id);
+                               if (! empty($sensitiveUnitIds)) {
+                                   $dq->orWhereIn('owner_unit_id', $sensitiveUnitIds);
+                               }
+                           });
+                    });
+                }
+            }
+        }
+
         $orderColumn = $status === 'closed' ? 'closed_at' : 'due_at';
         $orderDirection = $status === 'closed' ? 'desc' : 'asc';
-        $tasks = $query->orderBy($orderColumn, $orderDirection)->paginate($request->query('per_page', 25));
+        $perPage = min(max((int) $request->query('per_page', 25), 1), 100);
+        $tasks = $query->orderBy($orderColumn, $orderDirection)->paginate($perPage);
 
         return response()->json([
             'success' => true,

@@ -178,7 +178,7 @@ class CorrespondenceController extends Controller
             ->first();
 
         if ($proc && $proc->receipt_mode === 'via_registry' && ! empty($proc->registry_unit_id)) {
-            if ($validated['first_receiving_unit_id'] != $proc->registry_unit_id) {
+            if (($validated['first_receiving_unit_id'] ?? null) != $proc->registry_unit_id) {
                 return response()->json([
                     'success' => false,
                     'message' => "Policy violation: Confirmed office procedure mandates incoming correspondence for this office to be received via designated registry unit ID {$proc->registry_unit_id}.",
@@ -589,7 +589,7 @@ class CorrespondenceController extends Controller
      */
     public function assign(Request $request, int $id): JsonResponse
     {
-        $corr = Correspondence::findOrFail($id);
+        $corr = Correspondence::with('document.confidentiality')->findOrFail($id);
 
         $validated = $request->validate([
             'assigned_user_id' => 'required|exists:users,id',
@@ -599,22 +599,52 @@ class CorrespondenceController extends Controller
         ]);
 
         $actor = $request->user();
-        $now = now()->format('Y-m-d H:i:s.u');
+        if ($corr->document && in_array($corr->document->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)) {
+            $hasClearance = $actor->hasPermission('system.configure')
+                || $actor->hasPermission('staff.view_sensitive', (int) $corr->document->owner_unit_id)
+                || (int) $corr->document->custodian_id === (int) $actor->id
+                || (int) $corr->document->created_by === (int) $actor->id;
+            if (! $hasClearance) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Forbidden: High confidentiality correspondence assignment restricted.',
+                ], 403);
+            }
+        }
 
-        $assignment = DocumentAssignment::create([
-            'document_id' => $corr->document_id,
-            'assigned_user_id' => $validated['assigned_user_id'],
-            'assigned_unit_id' => $validated['assigned_unit_id'],
-            'assigned_by' => $actor->id,
-            'assigned_at' => $now,
-            'due_at' => $validated['due_at'] ?? null,
-            'instruction' => $validated['instruction'],
-        ]);
+        $targetUser = \App\Models\User::find($validated['assigned_user_id']);
+        if (! $targetUser || $targetUser->status !== 'active') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Target assignee user must be an active institutional account.',
+            ], 422);
+        }
+
+        $targetUnit = \App\Models\OrganizationUnit::find($validated['assigned_unit_id']);
+        if (! $targetUnit || ! $targetUnit->active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Target organizational unit must be active.',
+            ], 422);
+        }
+
+        $assignmentService = app(\App\Services\AssignmentService::class);
+        $assignment = $assignmentService->createAssignment(
+            $corr->document,
+            $actor,
+            [
+                'assigned_user_id' => (int) $validated['assigned_user_id'],
+                'assigned_unit_id' => (int) $validated['assigned_unit_id'],
+                'due_at' => $validated['due_at'] ?? null,
+                'instruction' => $validated['instruction'],
+            ],
+            $request
+        );
 
         return response()->json([
             'success' => true,
             'message' => 'Correspondence assigned successfully.',
-            'data' => $assignment->load(['assignedUser', 'assignedUnit', 'assignedBy']),
+            'data' => $assignment,
         ], 201);
     }
 

@@ -80,6 +80,9 @@ class DatabaseBackupService
         $startTime = microtime(true);
         $dbConfig = config('database.connections.mysql');
         $dbName = $database ?? $dbConfig['database'];
+        if (! is_string($dbName) || ! preg_match('/^[A-Za-z0-9_]+$/', $dbName)) {
+            throw new RuntimeException('Invalid database identifier.');
+        }
         $host = $dbConfig['host'] ?? '127.0.0.1';
         $port = (string) ($dbConfig['port'] ?? '3306');
         $user = $dbConfig['username'] ?? 'root';
@@ -194,6 +197,9 @@ class DatabaseBackupService
     public function restore(string $sqlPath, string $targetDatabase, bool $allowProductionOverwrite = false): array
     {
         $startTime = microtime(true);
+        if (! preg_match('/^[A-Za-z0-9_]+$/', $targetDatabase)) {
+            throw new RuntimeException("Invalid target database identifier '{$targetDatabase}'.");
+        }
         $prodDb = config('database.connections.mysql.database');
 
         if ($targetDatabase === $prodDb && !$allowProductionOverwrite) {

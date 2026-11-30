@@ -65,7 +65,7 @@ class ProcessDueDatesAndEscalationsCommand extends Command
                 $assignment->document?->reference_number ?? ('Doc #' . $assignment->document_id),
                 $assignment->assignedUser?->name ?? ($assignment->assignedUnit?->name ?? 'Unassigned'),
                 $assignment->due_at?->toDateTimeString(),
-                $assignment->due_at ? $now->diffForHumans($assignment->due_at, true) . ' overdue' : 'N/A',
+                $assignment->due_at ? $now->diffForHumans($assignment->due_at, \Carbon\CarbonInterface::DIFF_ABSOLUTE) . ' overdue' : 'N/A',
             ];
 
             if (! $dryRun && $systemActorId) {
@@ -152,7 +152,7 @@ class ProcessDueDatesAndEscalationsCommand extends Command
                 $task->state?->name ?? ('State #' . $task->state_id),
                 $task->assignedUser?->name ?? ($task->assignedUnit?->name ?? 'Unassigned'),
                 $task->due_at?->toDateTimeString(),
-                $task->due_at ? $now->diffForHumans($task->due_at, true) . ' overdue' : 'N/A',
+                $task->due_at ? $now->diffForHumans($task->due_at, \Carbon\CarbonInterface::DIFF_ABSOLUTE) . ' overdue' : 'N/A',
             ];
 
             if (! $dryRun && $systemActorId) {
@@ -363,7 +363,7 @@ class ProcessDueDatesAndEscalationsCommand extends Command
                 $corr?->document?->reference_number ?? 'N/A',
                 $disp->dispatchedBy?->name ?? 'Staff',
                 $disp->dispatched_at?->toDateTimeString(),
-                $disp->dispatched_at ? $now->diffForHumans($disp->dispatched_at, true) . ' ago' : 'N/A',
+                $disp->dispatched_at ? $now->diffForHumans($disp->dispatched_at, \Carbon\CarbonInterface::DIFF_ABSOLUTE) . ' ago' : 'N/A',
             ];
 
             if (! $dryRun && $systemActorId) {

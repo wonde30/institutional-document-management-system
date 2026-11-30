@@ -254,7 +254,7 @@ export const navigationConfig: NavigationSection[] = [
         name: 'Reference data',
         to: '/admin/reference-data',
         icon: Database,
-        permission: 'roles.view',
+        permission: 'system.configure',
       },
       {
         name: 'Audit log',

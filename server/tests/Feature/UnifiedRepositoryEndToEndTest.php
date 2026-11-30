@@ -77,7 +77,8 @@ class UnifiedRepositoryEndToEndTest extends TestCase
         );
 
         $this->categoryId = (int) DB::table('document_categories')->value('id');
-        $this->confidentialityId = (int) DB::table('confidentiality_levels')->value('id');
+        $this->confidentialityId = (int) (DB::table('confidentiality_levels')->where('code', 'internal')->value('id')
+            ?? DB::table('confidentiality_levels')->orderBy('id')->value('id'));
     }
 
     /**

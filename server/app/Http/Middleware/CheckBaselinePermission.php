@@ -95,11 +95,32 @@ class CheckBaselinePermission
             $isResourceSpecific = true;
 
             if (str_contains($path, 'correspondences')) {
+                $corr = Correspondence::with('document.confidentiality')->find($id);
+                if (! $corr) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Correspondence record not found.',
+                    ], 404);
+                }
+
                 if (str_contains($path, 'acknowledge') && $request->route('movementId')) {
-                    $targetUnitId = DocumentMovement::find((int) $request->route('movementId'))?->to_unit_id;
+                    $movement = DocumentMovement::find((int) $request->route('movementId'));
+                    if (! $movement || (int) $movement->document_id !== (int) $corr->document_id) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Document movement not found for this correspondence.',
+                        ], 404);
+                    }
+
+                    if ($corr->document && in_array($corr->document->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)) {
+                        if (! $this->checkDocumentAccess($user, $corr->document, $permission)) {
+                            return $this->forbiddenDocumentResponse($corr->document, $permission);
+                        }
+                    }
+
+                    $targetUnitId = $movement->to_unit_id;
                 } else {
-                    $corr = Correspondence::with('document.confidentiality')->find($id);
-                    if ($permission === 'correspondence.forward' && $corr?->document) {
+                    if ($permission === 'correspondence.forward' && $corr->document) {
                         if (! $this->checkDocumentAccess($user, $corr->document, $permission)) {
                             return $this->forbiddenDocumentResponse($corr->document, $permission);
                         }
@@ -107,13 +128,24 @@ class CheckBaselinePermission
                         return null;
                     }
 
-                    $ownerUnitId = $corr?->document?->owner_unit_id;
+                    if ($corr->document && in_array($corr->document->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)) {
+                        $hasSensitiveClearance = $user->hasPermission('system.configure')
+                            || $user->hasPermission('staff.view_sensitive', (int) $corr->document->owner_unit_id)
+                            || (int) $corr->document->custodian_id === (int) $user->id
+                            || (int) $corr->document->created_by === (int) $user->id;
+
+                        if (! $hasSensitiveClearance) {
+                            return $this->forbiddenDocumentResponse($corr->document, $permission);
+                        }
+                    }
+
+                    $ownerUnitId = $corr->document?->owner_unit_id;
 
                     if ($ownerUnitId && $user->hasPermission($permission, (int) $ownerUnitId)) {
                         $targetUnitId = (int) $ownerUnitId;
                     } else {
                         // Check if correspondence has legitimately moved or been assigned to a unit where user has permission
-                        $targetDocId = $corr?->document_id;
+                        $targetDocId = $corr->document_id;
                         $relatedUnitIds = DB::table('document_movements')
                             ->where('document_id', $targetDocId)
                             ->pluck('to_unit_id')
@@ -145,8 +177,36 @@ class CheckBaselinePermission
 
                 return null;
             } elseif (str_contains($path, 'workflows/tasks')) {
-                $task = WorkflowTask::with('instance.documentVersion.document')->find($id);
-                $targetUnitId = $task ? ($task->assigned_unit_id ?? $task->instance?->documentVersion?->document?->owner_unit_id) : null;
+                $task = WorkflowTask::with('instance.documentVersion.document.confidentiality')->find($id);
+                if (! $task) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Workflow task not found.',
+                    ], 404);
+                }
+
+                $doc = $task->instance?->documentVersion?->document;
+                if ($doc && in_array($doc->confidentiality?->code, ['confidential', 'restricted', 'secret', 'top_secret'], true)) {
+                    $hasSensitiveClearance = $user->hasPermission('system.configure')
+                        || $user->hasPermission('staff.view_sensitive', (int) $doc->owner_unit_id)
+                        || (int) $doc->custodian_id === (int) $user->id
+                        || (int) $doc->created_by === (int) $user->id;
+
+                    if (! $hasSensitiveClearance) {
+                        return $this->forbiddenDocumentResponse($doc, $permission);
+                    }
+                }
+
+                $isExplicitTaskActor = (int) $task->assigned_user_id === (int) $user->id
+                    || (int) $task->delegated_to_user_id === (int) $user->id
+                    || $task->participants()->where('user_id', $user->id)->exists();
+
+                if ($isExplicitTaskActor && str_contains($path, '/decide')) {
+                    $targetUnitId = null;
+                    $isResourceSpecific = false;
+                } else {
+                    $targetUnitId = $task->assigned_unit_id ?? $doc?->owner_unit_id;
+                }
             } elseif (str_contains($path, 'templates')) {
                 if (str_contains($path, 'render') || str_contains($path, 'generate-document')) {
                     $payloadUnitId = $request->input('owner_unit_id');
